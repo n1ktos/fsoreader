@@ -1,74 +1,396 @@
 #include "parser.h"
-#define REERR ASO_RESET ASO_RED
-#define SERR ASO_MAGENTA " [ SYNTAX ] " REERR
-#define LINE ASO_WHITE ASO_GLOW "%s:%d:%d " REERR
-#define UNDER ASO_UNDERLINE ASO_MAGENTA ASO_GLOW
-#define LINEARG ctx->file_name, ctx->line, ctx->column
+typedef struct Parser {
+    char *source;
+    char *cursor;
+    Ctx context;
+    Tok token;
+    bool failed;
+} Parser;
 
-#define CLEAR free(tok.value)
-#define CLEARNEXT do{CLEAR; tok = next(src, ctx);}while(0)
+static void token_clear(Tok *token){
+    free(token->value);
+    token->value = NULL;
+}
 
-#define CHECK(_type, name) if(tok.type != _type){ printc(SERR LINE "Spodziewany " UNDER "'" name "'" REERR "! Znaleziono "UNDER"'%s'\n", LINEARG, tok.value);CLEAR;return 1;}
-char *parse_file(const char *fname);
-int read_file(const char *fname, FSO_Field *output);
+static void parser_error(Parser *parser, const char *message, const char *expected){
+    if(parser->failed) return;
 
-int build_tree(char **src, FSO_Field *parent, Ctx *ctx){
-    Tok tok;
-    while(1){
-        CHECK(TOKEN_INDENT, "Identyfikator");
-        CLEARNEXT;
-        CHECK(TOKEN_COLON, ":");
-        CLEARNEXT;
-        CHECK(TOKEN_INDENT, "Typ");
-        CLEARNEXT;
-        CHECK(TOKEN_EQ_SIGN, "=");
-        CLEARNEXT;
-        
-        // if(tok.type != TOKEN_INDENT){
-        //     printc(SERR LINE "Spodziewany " UNDER "'Identyfikator'" REERR "! Znaleziono "UNDER"'%s'\n", LINEARG, tok.value);
-        //     CLEAR;
-        //     return 1;
-        // }
-        
+    printc(
+        " " ASO_BG_WHITE ASO_BLACK "[ FSO ]" ASO_RESET ASO_GLOW ASO_WHITE
+        " %s:%u:%u: "
+        ASO_RED "error: " ASO_RESET
+        "%s",
+        parser->context.file_name ? parser->context.file_name : "<plik>",
+        parser->context.line,
+        parser->context.column,
+        message
+    );
+
+    if(expected){
+        printc(" " ASO_MAGENTA ASO_UNDERLINE "%s" ASO_RESET, expected);
     }
+
+    if(parser->token.value){
+        printc(ASO_WHITE " (znaleziono " ASO_MAGENTA ASO_UNDERLINE "'%s'" ASO_WHITE ")", parser->token.value);
+    }else if(parser->token.type == TOKEN_EOF){
+        printc(ASO_WHITE " (koniec pliku)");
+    }
+
+    printc("\n");
+    parser->failed = true;
+}
+static void parser_advance(Parser *parser){
+    token_clear(&parser->token);
+    parser->token = next(&parser->cursor, &parser->context);
+
+    if(parser->token.type == TOKEN_UNDEFINED){
+        parser_error(parser, "Niepoprawny token", NULL);
+    }
+}
+
+static bool parser_expect(Parser *parser, F_TOK_TYPE type, const char *message, const char *expected){
+    if(parser->failed) return false;
+    if(parser->token.type != type){
+        parser_error(parser, message, expected);
+        return false;
+    }
+    return true;
+}
+static char *read_source(const char *filename){
+    FILE *file = fopen(filename, "rb");
+    if(!file){
+        printc(ASO_BLUE "[ FSO ] " ASO_RED ASO_GLOW "ERROR " ASO_WHITE "Nie można otworzyć pliku " ASO_MAGENTA "'%s'\n", filename);
+        return NULL;
+    }
+
+    if(fseek(file, 0, SEEK_END) != 0){
+        fclose(file);
+        printc(ASO_BLUE "[ FSO ] " ASO_RED ASO_GLOW "ERROR " ASO_WHITE "Nie można odczytać rozmiaru pliku " ASO_MAGENTA "'%s'\n", filename);
+        return NULL;
+    }
+
+    long size = ftell(file);
+    if(size < 0 || fseek(file, 0, SEEK_SET) != 0){
+        fclose(file);
+        printc(ASO_BLUE "[ FSO ] " ASO_RED ASO_GLOW "ERROR " ASO_WHITE "Nie można odczytać pliku " ASO_MAGENTA "'%s'\n", filename);
+        return NULL;
+    }
+
+    char *source = malloc((size_t)size + 1);
+    if(!source){
+        fclose(file);
+        printc(ASO_BLUE "[ FSO ] " ASO_RED ASO_GLOW "ERROR " ASO_WHITE "Brak pamięci podczas wczytywania " ASO_MAGENTA "'%s'\n", filename);
+        return NULL;
+    }
+
+    size_t read_size = fread(source, 1, (size_t)size, file);
+    if(read_size != (size_t)size && ferror(file)){
+        free(source);
+        fclose(file);
+        printc(ASO_BLUE "[ FSO ] " ASO_RED ASO_GLOW "ERROR " ASO_WHITE "Błąd odczytu pliku " ASO_MAGENTA "'%s'\n", filename);
+        return NULL;
+    }
+
+    source[read_size] = '\0';
+    fclose(file);
+    return source;
+}
+
+static void free_field(FSO_Field *field);
+
+static void free_fields(FSO_Field *fields, int count){
+    if(!fields) return;
+    for(int i = 0; i < count; i++) free_field(&fields[i]);
+    free(fields);
+}
+
+static void free_field(FSO_Field *field){
+    if(!field) return;
+
+    free(field->name);
+
+    if(field->type == FSO_STRUCT || field->type == FSO_ARRAY){
+        free_fields((FSO_Field *)field->value, field->count);
+    }else{
+        free(field->value);
+    }
+
+    memset(field, 0, sizeof(*field));
+}
+
+void FreeFso(FSO_Field *main_field){
+    if(!main_field) return;
+    free_field(main_field);
+    free(main_field);
+}
+
+static bool append_field(FSO_Field *parent, FSO_Field field){
+    if(parent->count < 0 || (size_t)parent->count >= SIZE_MAX / sizeof(FSO_Field)){
+        return false;
+    }
+
+    FSO_Field *fields = realloc(
+        parent->value,
+        sizeof(FSO_Field) * (size_t)(parent->count + 1)
+    );
+    if(!fields) return false;
+
+    parent->value = fields;
+    fields[parent->count++] = field;
+    return true;
+}
+
+static bool parse_fields(Parser *parser, FSO_Field *parent, F_TOK_TYPE terminator);
+
+static bool parse_struct(Parser *parser, FSO_Field *field){
+    if(!parser_expect(parser, TOKEN_LEFT_BRACE, "Oczekiwano", "'{'")) return false;
+
+    parser_advance(parser);
+    if(parser->failed) return false;
+
+    field->type = FSO_STRUCT;
+    field->dim = 1;
+
+    if(!parse_fields(parser, field, TOKEN_RIGHT_BRACE)) return false;
+
+    parser_advance(parser);
+    return !parser->failed;
+}
+
+static bool parse_number(Parser *parser, FSO_Field *field){
+    if(!parser_expect(parser, TOKEN_NUMBER, "Oczekiwano", "liczby")) return false;
+
+    errno = 0;
+    char *end = NULL;
+    double value = strtod(parser->token.value, &end);
+
+    if(end == parser->token.value || *end != '\0' || errno == ERANGE || !isfinite(value)){
+        parser_error(parser, "Niepoprawna wartość liczbowa", NULL);
+        return false;
+    }
+
+    double *number = malloc(sizeof(*number));
+    if(!number){
+        parser_error(parser, "Brak pamięci", NULL);
+        return false;
+    }
+
+    *number = value;
+    field->type = FSO_NUMBER;
+    field->value = number;
+    field->count = 1;
+    field->dim = 1;
+
+    parser_advance(parser);
+    return !parser->failed;
+}
+
+static bool parse_string(Parser *parser, FSO_Field *field){
+    if(!parser_expect(parser, TOKEN_STRING, "Oczekiwano", "tekstu w cudzysłowie")) return false;
+
+    field->type = FSO_STRING;
+    field->value = parser->token.value;
+    field->count = 1;
+    field->dim = 1;
+    parser->token.value = NULL;
+
+    parser_advance(parser);
+    return !parser->failed;
+}
+
+static bool parse_value(Parser *parser, FSO_Field *field, unsigned int dimensions, char base_type);
+
+static bool parse_array(Parser *parser, FSO_Field *field, unsigned int dimensions, char base_type){
+    if(!parser_expect(parser, TOKEN_LEFT_SQUARE, "Oczekiwano", "'['")) return false;
+
+    field->type = FSO_ARRAY;
+    field->dim = (int)dimensions;
+
+    parser_advance(parser);
+    if(parser->failed) return false;
+
+    if(parser->token.type == TOKEN_RIGHT_SQUARE){
+        parser_advance(parser);
+        return !parser->failed;
+    }
+
+    while(!parser->failed){
+        FSO_Field item = {0};
+
+        if(!parse_value(parser, &item, dimensions - 1, base_type)){
+            free_field(&item);
+            return false;
+        }
+
+        if(!append_field(field, item)){
+            free_field(&item);
+            parser_error(parser, "Brak pamięci podczas powiększania tablicy", NULL);
+            return false;
+        }
+
+        if(parser->token.type == TOKEN_RIGHT_SQUARE) break;
+
+        if(!parser_expect(parser, TOKEN_COMA, "Oczekiwano", "',' albo ']'")) return false;
+        parser_advance(parser);
+
+        if(parser->token.type == TOKEN_RIGHT_SQUARE) break;
+    }
+
+    if(!parser_expect(parser, TOKEN_RIGHT_SQUARE, "Oczekiwano", "']'")) return false;
+    parser_advance(parser);
+    return !parser->failed;
+}
+
+static bool parse_value(Parser *parser, FSO_Field *field, unsigned int dimensions, char base_type){
+    if(dimensions > 0) return parse_array(parser, field, dimensions, base_type);
+
+    switch(base_type){
+        case 'n': return parse_number(parser, field);
+        case 's': return parse_string(parser, field);
+        case 'f': return parse_struct(parser, field);
+        default:
+            parser_error(parser, "Nieznany typ wartości", NULL);
+            return false;
+    }
+}
+
+static bool parse_field(Parser *parser, FSO_Field *field){
+    if(!parser_expect(parser, TOKEN_INDENT, "Oczekiwano", "nazwy pola")) return false;
+
+    field->name = parser->token.value;
+    parser->token.value = NULL;
+    parser_advance(parser);
+    if(parser->failed) return false;
+
+    if(!parser_expect(parser, TOKEN_COLON, "Oczekiwano", "':' po nazwie pola")) return false;
+    parser_advance(parser);
+
+    if(!parser_expect(parser, TOKEN_INDENT, "Oczekiwano", "typu pola")) return false;
+
+    char *type = parser->token.value;
+    parser->token.value = NULL;
+    parser_advance(parser);
+    if(parser->failed){
+        free(type);
+        return false;
+    }
+
+    if(!parser_expect(parser, TOKEN_EQ_SIGN, "Oczekiwano", "'=' po typie pola")){
+        free(type);
+        return false;
+    }
+    parser_advance(parser);
+
+    size_t length = strlen(type);
+    size_t dimensions = 0;
+
+    while(type[dimensions] == 'l') dimensions++;
+
+    if(dimensions >= length || length - dimensions != 1 ||
+       (type[dimensions] != 'n' && type[dimensions] != 's' && type[dimensions] != 'f')){
+        free(type);
+        parser_error(parser, "Nieznany typ pola (dozwolone typy bazowe: n, s, f; przedrostek l oznacza tablicę)", NULL);
+        return false;
+    }
+
+    bool ok = parse_value(parser, field, (unsigned int)dimensions, type[dimensions]);
+    free(type);
+
+    if(!ok || parser->failed) return false;
+
+    if(!parser_expect(parser, TOKEN_SEMI, "Oczekiwano", "';' na końcu pola")) return false;
+    parser_advance(parser);
+    return !parser->failed;
+}
+
+static bool parse_fields(Parser *parser, FSO_Field *parent, F_TOK_TYPE terminator){
+    while(!parser->failed && parser->token.type != terminator){
+        if(parser->token.type == TOKEN_EOF){
+            parser_error(
+                parser,
+                terminator == TOKEN_EOF ? "Nieoczekiwany koniec pliku;" : "Nieoczekiwany koniec pliku; brakuje",
+                terminator == TOKEN_EOF ? NULL : "'}'"
+            );
+            return false;
+        }
+
+        FSO_Field field = {0};
+        if(!parse_field(parser, &field)){
+            free_field(&field);
+            return false;
+        }
+
+        if(!append_field(parent, field)){
+            free_field(&field);
+            parser_error(parser, "Brak pamięci podczas dodawania pola", NULL);
+            return false;
+        }
+    }
+
+    return !parser->failed;
+}
+
+int read_file(const char *fname, FSO_Field *output){
+    if(!fname || !output) return 1;
+
+    char *source = read_source(fname);
+    if(!source) return 1;
+
+    size_t filename_size = strlen(fname) + 1;
+    char *filename = malloc(filename_size);
+    if(!filename){
+        free(source);
+        return 1;
+    }
+    memcpy(filename, fname, filename_size);
+
+    memset(output, 0, sizeof(*output));
+    output->type = FSO_STRUCT;
+    output->dim = 1;
+
+    Parser parser = {
+        .source = source,
+        .cursor = source,
+        .context = {
+            .file_name = filename,
+            .line = 1,
+            .column = 1
+        },
+        .token = {0},
+        .failed = false
+    };
+
+    parser.token = next(&parser.cursor, &parser.context);
+    if(parser.token.type == TOKEN_UNDEFINED){
+        parser_error(&parser, "Niepoprawny token", NULL);
+    }
+
+    bool ok = parse_fields(&parser, output, TOKEN_EOF);
+
+    token_clear(&parser.token);
+    free(parser.context.file_name);
+    free(source);
+
+    if(!ok || parser.failed){
+        for(int i = 0; i < output->count; i++) free_field(&((FSO_Field *)output->value)[i]);
+        free(output->value);
+        memset(output, 0, sizeof(*output));
+        return 1;
+    }
+
     return 0;
 }
-int read_file(const char *fname, FSO_Field *output){
-    if(!fname || output) return 1;
-    char *src = parse_file(fname);
-    char *cp = src;
-    Ctx ctx = {.column = 1, .line = 1, .file_name = strdup(fname)};
-    output = malloc(sizeof(FSO_Field));
-    if(!output) {
-        ASOERR("MEM", "Błąd pamięci!");
-        return 1;
-    };
-    output->count = 0;
-    output->dim = 1;
-    output->name = NULL;
-    int er = build_tree(&cp, output, &ctx);
-    free(src);
-    return er;
-}
-char *parse_file(const char *fname){
-    char *result;
-    long numbytes;
-    FILE *file = fopen(fname, "r");
-    if(!file){
-        printc(PERR RUG "Otworzenie pliku zakończone niepowodzeniem!");
+
+FSO_Field *ParseFso(char *fname){
+    if(!fname) return NULL;
+
+    FSO_Field *root = calloc(1, sizeof(*root));
+    if(!root) return NULL;
+
+    if(read_file(fname, root)){
+        free(root);
         return NULL;
     }
-    fseek(file, 0L, SEEK_END);
-    numbytes = ftell(file);
 
-    fseek(file, 0L, SEEK_SET);
-
-    result = calloc(numbytes, sizeof(char));
-    if(!result){
-        printc(PERR RUG "Błąd pamięci przy wczytywaniu zawartości pliku!");
-        return NULL;
-    }
-    fread(result, sizeof(char), numbytes, file);
-    fclose(file);
-    return result;
+    return root;
 }
