@@ -12,5 +12,3 @@ field4:f = {
     innerfield4:s = "kolejny string";
 };
 // komentarz
-// tokenizacja pola: INDENT COLON INDENT EQ_SIGN NUMBER SEMICLON
-// pierwszy indent to nazwa pola, dwukropek to przerywnik, drugi indent to typ
