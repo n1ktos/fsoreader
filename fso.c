@@ -14,13 +14,9 @@ int PutValue(FSO_Field *fso, char *name, void *value, FSO_FIELD_TYPE type){
 }
 
 FSO_Field *ParseFso(char *fname){
-    FSO_Field *result = NULL;
-    ASOSUCCESS("parsing fso");
-    if(read_file(fname, result)){
-        return NULL;
-    };
-    ASOSUCCESS("DONE: parsing fso");
-    return result;
+    FSO_Field *fso = NULL;
+    if(read_file(fname, fso)) return NULL;
+    return fso;
 }
 void FreeFso(FSO_Field *main_field){
     return;

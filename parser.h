@@ -23,6 +23,7 @@ typedef struct Tok{
 }Tok;
 
 typedef struct Ctx{
+    char *file_name;
     unsigned int line, column;
 }Ctx;
 

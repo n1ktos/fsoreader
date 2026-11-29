@@ -7,17 +7,12 @@ typedef enum FSO_FIELD_TYPE {
     FSO_STRUCT
 }FSO_FIELD_TYPE;
 typedef struct FSO_Field {
+    char *name;
     FSO_FIELD_TYPE type;
     void *value;
     int count;
     int dim;
 }FSO_Field;
-typedef struct FSO_List{
-    char **list_of_names;
-    FSO_Field *list_of_fields;
-    size_t count;
-    size_t capacity;
-}FSO_List;
 FSO_Field *GetField(FSO_Field *scope, char *name);
 void *GetValue(FSO_Field *fso, char *name);
 FSO_Field *CreateField(FSO_Field *fso, char *name, FSO_FIELD_TYPE type, void *value, ...);
