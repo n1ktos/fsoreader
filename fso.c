@@ -1,6 +1,5 @@
 #include "fso.h"
-#include <string.h>
-#define Compare(str1, str2) (!strcmp(str1, str2))
+#include "parser.h"
 FSO_Field *GetField(FSO_Field *scope, char *name){
     return NULL;
 }
@@ -15,7 +14,13 @@ int PutValue(FSO_Field *fso, char *name, void *value, FSO_FIELD_TYPE type){
 }
 
 FSO_Field *ParseFso(char *fname){
-    return NULL;
+    FSO_Field *result = NULL;
+    ASOSUCCESS("parsing fso");
+    if(read_file(fname, result)){
+        return NULL;
+    };
+    ASOSUCCESS("DONE: parsing fso");
+    return result;
 }
 void FreeFso(FSO_Field *main_field){
     return;

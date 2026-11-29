@@ -1,13 +1,36 @@
-#include "fso.h"
-#include <string.h>
-#define Compare(str1, str2) (!strcmp(str1, str2))
+#include "parser.h"
+char *parse_file(const char *fname);
+int read_file(const char *fname, FSO_Field *output);
+int build_tree(char *src, FSO_Field *output){
+    
+    return 0;
+}
+int read_file(const char *fname, FSO_Field *output){
+    if(!fname || output) return 1;
+    char *src = parse_file(fname);
+    build_tree(src, output);
+    free(src);
+    return 0;
+}
+char *parse_file(const char *fname){
+    char *result;
+    long numbytes;
+    FILE *file = fopen(fname, "r");
+    if(!file){
+        printc(PERR RUG "Otworzenie pliku zakończone niepowodzeniem!");
+        return NULL;
+    }
+    fseek(file, 0L, SEEK_END);
+    numbytes = ftell(file);
 
+    fseek(file, 0L, SEEK_SET);
 
-typedef enum TOKEN_TYPE{
-    TOKEN_EOF, TOKEN_INDENT, TOKEN_NUMBER, TOKEN_STRING, TOKEN_COLON, TOKEN_SEMI, TOKEN_LEFT_SQUARE, TOKEN_RIGHT_SQUARE, TOKEN_LEFT_BRACE, TOKEN_RIGHT_BRACE
-}TOKEN_TYPE;
-
-typedef struct Tok{
-    char *value;
-    TOKEN_TYPE type;
-}Tok;
+    result = calloc(numbytes, sizeof(char));
+    if(!result){
+        printc(PERR RUG "Błąd pamięci przy wczytywaniu zawartości pliku!");
+        return NULL;
+    }
+    fread(result, sizeof(char), numbytes, file);
+    fclose(file);
+    return result;
+}
