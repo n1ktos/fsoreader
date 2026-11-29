@@ -1,6 +1,6 @@
 field1:n = 4;
 field2:ln = [1,2,3];
-field3:s = "string";
+field3:s = "stridasdasdng";
 field4:f = {
     innerfield1:n = 5;
     innerfield2:s = "string";
