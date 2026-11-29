@@ -20,7 +20,7 @@ int main(int argc, char **argv) {
         Nob_Cmd cmd = {0};
         nob_cmd_append(&cmd, "gcc");
         nob_cmd_append(&cmd, "-Wall", "-Wextra");
-        nob_cmd_append(&cmd, "main.c", "fso.c", "parser.c", "tokenizer.c");
+        nob_cmd_append(&cmd, "main.c", "fso.c", "parser.c", "tokenizer.c", "debug.c");
         nob_cmd_append(&cmd, "-o", "program.exe");
 
         if (!nob_cmd_run(&cmd)) return 1;
@@ -28,6 +28,7 @@ int main(int argc, char **argv) {
 
     Nob_Cmd cmd = {0};
     nob_cmd_append(&cmd, "program.exe");
+    if(argc <= 1) nob_cmd_append(&cmd, "test.fso");
 
     for (int i = 1; i < argc; i++) {
         nob_cmd_append(&cmd, argv[i]);

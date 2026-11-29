@@ -9,6 +9,6 @@ field4:f = {
         {field1:n = 34; field2:s = "to jest zawartość drugiego elementu";},
         {field1:n = -12.45; field2:s = "to jest zawartość trzeciego elementu";}
     ];
-    innerfield4:s = "kolejny string";
+    innerfield4:s = "kolejny string" ;
 };
 // komentarz

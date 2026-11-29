@@ -2,7 +2,11 @@
 char *parse_file(const char *fname);
 int read_file(const char *fname, FSO_Field *output);
 int build_tree(char *src, FSO_Field *output){
-    
+    Ctx ctx = {.column = 1, .line = 1};
+    Tok tok;
+    while((tok = next(&src, &ctx)).type != TOKEN_EOF){
+        
+    }
     return 0;
 }
 int read_file(const char *fname, FSO_Field *output){
