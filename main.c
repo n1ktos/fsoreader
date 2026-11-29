@@ -1,8 +1,18 @@
 // fso - kopia json do zapisywania danych w plikach
 #include <aso/aso_cmd.h>
+#define NOB_IMPLEMENTATION
+#include <nob.h>
 #include <unistd.h>
 #include "fso.h"
 int main(int argc, char **argv){
+    // NOB AUTO RECOMPILATION
+    NOB_GO_REBUILD_URSELF(argc, argv);
+    Nob_Cmd cmd = {0};
+    nob_cmd_append(&cmd, "gcc");
+    nob_cmd_append(&cmd, "main.c", "fso.c", "parser.c");
+    nob_cmd_append(&cmd, "-o", "program.exe");
+    if (!nob_cmd_run_sync(cmd)) return 1;
+    // END OF NOB
     if(argc <= 1) {
         printc(ASO_RED ASO_GLOW ASO_UNDERLINE "Nie podano pliku!");
         return 1;
