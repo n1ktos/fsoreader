@@ -1,0 +1,16 @@
+field1:n = 4;
+field2:ln = [1,2,3];
+field3:s = "string";
+field4:f = {
+    innerfield1:n = 5;
+    innerfield2:s = "string";
+    innerfield3:lf = [
+        {field1:n = 5; field2:s = "to jest zawartość pierwszego elementu";},
+        {field1:n = 34; field2:s = "to jest zawartość drugiego elementu";},
+        {field1:n = -12.45; field2:s = "to jest zawartość trzeciego elementu";}
+    ];
+    innerfield4:s = "kolejny string";
+};
+// komentarz
+// tokenizacja pola: INDENT COLON INDENT EQ_SIGN NUMBER SEMICLON
+// pierwszy indent to nazwa pola, dwukropek to przerywnik, drugi indent to typ
