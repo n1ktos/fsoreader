@@ -89,12 +89,8 @@ static void free_field_data(FSO_Field *field){
 
     if(field->type == FSO_STRUCT || field->type == FSO_ARRAY){
         FSO_Field *fields = field->value;
-        
-        for(int i = 0; i < field->count; i++){
-            free_field_data(&fields[i]);
-        }
-
-        free(fields);
+        if(fields) for(int i = 0; i < field->count; i++) free_field_data(&fields[i]);
+        if(fields) free(fields);
     }else{
         free(field->value);
     }
@@ -270,9 +266,7 @@ static char field_base_type(FSO_Field *field){
     if(field->type == FSO_STRING) return 's';
     if(field->type == FSO_STRUCT) return 'f';
 
-    if(field->type == FSO_ARRAY && field->count > 0){
-        return field_base_type((FSO_Field *)field->value);
-    }
+    if(field->type == FSO_ARRAY && field->count > 0 && field->value) return field_base_type((FSO_Field *)field->value);
 
     return 'n';
 }
@@ -360,6 +354,7 @@ static int write_value(FILE *file, FSO_Field *field, int depth){
 }
 
 static int write_fields(FILE *file, FSO_Field *fields, int count, int depth){
+    if(count < 0 || (count > 0 && !fields)) return 1;
     for(int i = 0; i < count; i++){
         FSO_Field *field = &fields[i];
 

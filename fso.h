@@ -20,3 +20,6 @@ int PutValue(FSO_Field *fso, char *name, void *value, FSO_FIELD_TYPE type);
 
 FSO_Field *ParseFso(char *fname);
 void FreeFso(FSO_Field *main_field);
+
+int ChangeType(FSO_Field *fso, char *name, FSO_FIELD_TYPE type);
+int SaveFso(FSO_Field *root, char *name);
