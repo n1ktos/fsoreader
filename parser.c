@@ -6,7 +6,9 @@ typedef struct Parser {
     Tok token;
     bool failed;
 } Parser;
-
+static void free_field(FSO_Field *field) {
+    FSO_FreeField(field);
+}
 static void token_clear(Tok *token){
     free(token->value);
     token->value = NULL;
@@ -96,47 +98,23 @@ static char *read_source(const char *filename){
     return source;
 }
 
-static void free_field(FSO_Field *field);
-
-static void free_fields(FSO_Field *fields, int count){
-    if(!fields) return;
-    for(int i = 0; i < count; i++) free_field(&fields[i]);
-    free(fields);
-}
-
-static void free_field(FSO_Field *field){
-    if(!field) return;
-
-    free(field->name);
-
-    if(field->type == FSO_STRUCT || field->type == FSO_ARRAY){
-        free_fields((FSO_Field *)field->value, field->count);
-    }else{
-        free(field->value);
-    }
-
-    memset(field, 0, sizeof(*field));
-}
-
-void FreeFso(FSO_Field *main_field){
-    if(!main_field) return;
-    free_field(main_field);
-    free(main_field);
-}
-
-static bool append_field(FSO_Field *parent, FSO_Field field){
-    if(parent->count < 0 || (size_t)parent->count >= SIZE_MAX / sizeof(FSO_Field)){
+static bool append_field(FSO_Field *parent, FSO_Field field) {
+    if(parent->count >= SIZE_MAX / sizeof(FSO_Field))
         return false;
-    }
+
+    size_t new_count = parent->count + 1;
 
     FSO_Field *fields = realloc(
         parent->value,
-        sizeof(FSO_Field) * (size_t)(parent->count + 1)
+        new_count * sizeof(*fields)
     );
+
     if(!fields) return false;
 
     parent->value = fields;
-    fields[parent->count++] = field;
+    fields[parent->count] = field;
+    parent->count = new_count;
+
     return true;
 }
 
@@ -156,33 +134,179 @@ static bool parse_struct(Parser *parser, FSO_Field *field){
     parser_advance(parser);
     return !parser->failed;
 }
+typedef struct NumericBuilder {
+    double *data;
+    size_t count;
+    size_t capacity;
+    size_t *shape;
+    bool *shape_set;
+    size_t dimensions;
+} NumericBuilder;
 
-static bool parse_number(Parser *parser, FSO_Field *field){
-    if(!parser_expect(parser, TOKEN_NUMBER, "Oczekiwano", "liczby")) return false;
+static bool append_number(NumericBuilder *array, double value) {
+    if(array->count == SIZE_MAX) return false;
+
+    if(array->count == array->capacity) {
+        size_t capacity = array->capacity ? array->capacity * 2 : 16;
+
+        if(capacity < array->capacity || capacity > SIZE_MAX / sizeof(double))
+            return false;
+
+        double *data = realloc(array->data, capacity * sizeof(*data));
+
+        if(!data) return false;
+
+        array->data = data;
+        array->capacity = capacity;
+    }
+
+    array->data[array->count++] = value;
+
+    return true;
+}
+
+static bool parse_number_value(Parser *parser, double *result) {
+    if(!parser_expect(parser, TOKEN_NUMBER, "Oczekiwano", "liczby"))
+        return false;
 
     errno = 0;
+
     char *end = NULL;
     double value = strtod(parser->token.value, &end);
 
-    if(end == parser->token.value || *end != '\0' || errno == ERANGE || !isfinite(value)){
+    if(end == parser->token.value || *end != '\0' ||
+       errno == ERANGE || !isfinite(value)) {
         parser_error(parser, "Niepoprawna wartość liczbowa", NULL);
         return false;
     }
 
+    *result = value;
+
+    parser_advance(parser);
+
+    return !parser->failed;
+}
+
+static bool parse_number_array_level(
+    Parser *parser,
+    NumericBuilder *array,
+    size_t level
+) {
+    if(!parser_expect(parser, TOKEN_LEFT_SQUARE, "Oczekiwano", "'['"))
+        return false;
+
+    parser_advance(parser);
+
+    if(parser->failed) return false;
+
+    size_t count = 0;
+
+    while(parser->token.type != TOKEN_RIGHT_SQUARE && !parser->failed) {
+        if(level + 1 < array->dimensions) {
+            if(!parse_number_array_level(parser, array, level + 1))
+                return false;
+        } else {
+            double value;
+
+            if(!parse_number_value(parser, &value))
+                return false;
+
+            if(!append_number(array, value)) {
+                parser_error(parser, "Brak pamięci podczas budowania tablicy", NULL);
+                return false;
+            }
+        }
+
+        count++;
+
+        if(parser->token.type == TOKEN_RIGHT_SQUARE) break;
+
+        if(!parser_expect(parser, TOKEN_COMA, "Oczekiwano", "',' albo ']'"))
+            return false;
+
+        parser_advance(parser);
+
+        if(parser->token.type == TOKEN_RIGHT_SQUARE) break;
+    }
+
+    if(!parser_expect(parser, TOKEN_RIGHT_SQUARE, "Oczekiwano", "']'"))
+        return false;
+
+    parser_advance(parser);
+
+    if(parser->failed) return false;
+
+    if(!array->shape_set[level]) {
+        array->shape[level] = count;
+        array->shape_set[level] = true;
+    } else if(array->shape[level] != count) {
+        parser_error(parser, "Tablica liczb musi być prostokątna", NULL);
+        return false;
+    }
+
+    return true;
+}
+
+static bool parse_number_array(
+    Parser *parser,
+    FSO_Field *field,
+    unsigned int dimensions
+) {
+    NumericBuilder array = {
+        .dimensions = dimensions
+    };
+
+    array.shape = calloc(dimensions, sizeof(*array.shape));
+    array.shape_set = calloc(dimensions, sizeof(*array.shape_set));
+
+    if(!array.shape || !array.shape_set) {
+        free(array.shape);
+        free(array.shape_set);
+        parser_error(parser, "Brak pamięci podczas budowania tablicy", NULL);
+        return false;
+    }
+
+    if(!parse_number_array_level(parser, &array, 0)) {
+        free(array.data);
+        free(array.shape);
+        free(array.shape_set);
+        return false;
+    }
+
+    field->type = FSO_ARRAY;
+    field->element_type = FSO_NUMBER;
+    field->value = array.data;
+    field->count = array.shape[0];
+    field->dim = dimensions;
+    field->shape = array.shape;
+    field->elements = array.count;
+    field->view = NULL;
+
+    free(array.shape_set);
+
+    return true;
+}
+static bool parse_number(Parser *parser, FSO_Field *field) {
+    double value;
+
+    if(!parse_number_value(parser, &value))
+        return false;
+
     double *number = malloc(sizeof(*number));
-    if(!number){
+
+    if(!number) {
         parser_error(parser, "Brak pamięci", NULL);
         return false;
     }
 
     *number = value;
+
     field->type = FSO_NUMBER;
     field->value = number;
     field->count = 1;
-    field->dim = 1;
+    field->dim = 0;
 
-    parser_advance(parser);
-    return !parser->failed;
+    return true;
 }
 
 static bool parse_string(Parser *parser, FSO_Field *field){
@@ -200,29 +324,34 @@ static bool parse_string(Parser *parser, FSO_Field *field){
 
 static bool parse_value(Parser *parser, FSO_Field *field, unsigned int dimensions, char base_type);
 
-static bool parse_array(Parser *parser, FSO_Field *field, unsigned int dimensions, char base_type){
-    if(!parser_expect(parser, TOKEN_LEFT_SQUARE, "Oczekiwano", "'['")) return false;
+static bool parse_array(Parser *parser, FSO_Field *field, unsigned int dimensions, char base_type) {
+    if(base_type == 'n') return parse_number_array(parser, field, dimensions);
+
+    if(!parser_expect(parser, TOKEN_LEFT_SQUARE, "Oczekiwano", "'['"))
+        return false;
 
     field->type = FSO_ARRAY;
-    field->dim = (int)dimensions;
+    field->element_type = base_type == 's' ? FSO_STRING : FSO_STRUCT;
+    field->dim = dimensions;
 
     parser_advance(parser);
+
     if(parser->failed) return false;
 
-    if(parser->token.type == TOKEN_RIGHT_SQUARE){
+    if(parser->token.type == TOKEN_RIGHT_SQUARE) {
         parser_advance(parser);
         return !parser->failed;
     }
 
-    while(!parser->failed){
+    while(!parser->failed) {
         FSO_Field item = {0};
 
-        if(!parse_value(parser, &item, dimensions - 1, base_type)){
+        if(!parse_value(parser, &item, dimensions - 1, base_type)) {
             free_field(&item);
             return false;
         }
 
-        if(!append_field(field, item)){
+        if(!append_field(field, item)) {
             free_field(&item);
             parser_error(parser, "Brak pamięci podczas powiększania tablicy", NULL);
             return false;
@@ -230,14 +359,19 @@ static bool parse_array(Parser *parser, FSO_Field *field, unsigned int dimension
 
         if(parser->token.type == TOKEN_RIGHT_SQUARE) break;
 
-        if(!parser_expect(parser, TOKEN_COMA, "Oczekiwano", "',' albo ']'")) return false;
+        if(!parser_expect(parser, TOKEN_COMA, "Oczekiwano", "',' albo ']'"))
+            return false;
+
         parser_advance(parser);
 
         if(parser->token.type == TOKEN_RIGHT_SQUARE) break;
     }
 
-    if(!parser_expect(parser, TOKEN_RIGHT_SQUARE, "Oczekiwano", "']'")) return false;
+    if(!parser_expect(parser, TOKEN_RIGHT_SQUARE, "Oczekiwano", "']'"))
+        return false;
+
     parser_advance(parser);
+
     return !parser->failed;
 }
 
@@ -371,10 +505,8 @@ int read_file(const char *fname, FSO_Field *output){
     free(parser.context.file_name);
     free(source);
 
-    if(!ok || parser.failed){
-        for(int i = 0; i < output->count; i++) free_field(&((FSO_Field *)output->value)[i]);
-        free(output->value);
-        memset(output, 0, sizeof(*output));
+    if(!ok || parser.failed) {
+        FSO_FreeField(output);
         return 1;
     }
 

@@ -15,12 +15,20 @@ int main(int argc, char **argv){
     FSO_Field *root = ParseFso(argv[1]);
     double *number = GetValue(root, "field1");
     if(!number) return 1;
-    (*number) += 1;
-    // *number += 1;
-    // char *name = formattext("field%d", (int)*number);
-    // if(!name) return 1;
-    // CreateField(root, name, FSO_NUMBER, number, 1, 1);
-    // PutValue(root, "field1", number, FSO_NUMBER);
+    FSO_Field *list_field = GetField(root, "field2");
+    if(!list_field){
+        printf("NIE MA FIELD2");
+        return 1;
+    }
+    double *list = GetValue(root, "field2");
+    if(!list){
+        printf("NIE MA LISTY");
+        return 1;
+    }
+    for (int i = 0; i < list_field->count; i++) {
+        printf("%lf ", list[i]);
+    }
+    
     SaveFso(root, "fsofiles/test2.fso");
     FreeFso(root);
     return 0;
