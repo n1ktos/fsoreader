@@ -9,7 +9,8 @@ int main(int argc, char **argv) {
         "fso.c",
         "parser.c",
         "tokenizer.c",
-        "fso.h"
+        "fso.h",
+        "helper.c"
     };
 
     int rebuild = nob_needs_rebuild("program.exe", sources, NOB_ARRAY_LEN(sources));
@@ -19,8 +20,7 @@ int main(int argc, char **argv) {
     if (rebuild) {
         Nob_Cmd cmd = {0};
         nob_cmd_append(&cmd, "gcc");
-        nob_cmd_append(&cmd, "-Wall", "-Wextra");
-        nob_cmd_append(&cmd, "main.c", "fso.c", "parser.c", "tokenizer.c", "debug.c");
+        nob_cmd_append(&cmd, "main.c", "fso.c", "parser.c", "tokenizer.c", "debug.c", "helper.c");
         nob_cmd_append(&cmd, "-o", "program.exe");
 
         if (!nob_cmd_run(&cmd)) return 1;

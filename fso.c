@@ -2,34 +2,7 @@
 #include "parser.h"
 #include <stdint.h>
 #include <string.h>
-#include <stdarg.h>
-
-char *formattext(char *text, ...) {
-    va_list args;
-    va_start(args, text);
-
-    va_list copy;
-    va_copy(copy, args);
-
-    int size = vsnprintf(NULL, 0, text, copy);
-    va_end(copy);
-
-    if(size < 0) {
-        va_end(args);
-        return NULL;
-    }
-
-    char *result = malloc(size + 1);
-    if(!result) {
-        va_end(args);
-        return NULL;
-    }
-
-    vsnprintf(result, size + 1, text, args);
-    va_end(args);
-
-    return result;
-}
+#include "helper.h"
 static FSO_Field *find_field(FSO_Field *scope, const char *name, size_t length){
     if(!scope || scope->type != FSO_STRUCT || !scope->value) return NULL;
     FSO_Field *fields = scope->value;
@@ -381,7 +354,7 @@ static int write_fields(FILE *file, FSO_Field *fields, int count, int depth){
 
         if(write_value(file, field, depth)) return 1;
 
-        if(fputs(";\n\n", file) == EOF) return 1;
+        if(fputs(";\n", file) == EOF) return 1;
     }
 
     return 0;

@@ -1,0 +1,18 @@
+field1:n = 12;
+field2:ln = [1, 2, 3];
+field3:s = "stridasdasdng";
+field4:f = {
+    innerfield1:n = 5;
+    innerfield2:s = "string";
+    innerfield3:lf = [{
+        field1:n = 5;
+        field2:s = "to jest zawartość pierwszego elementu";
+    }, {
+        field1:n = 34;
+        field2:s = "to jest zawartość drugiego elementu";
+    }, {
+        field1:n = -12.449999999999999;
+        field2:s = "to jest zawartość trzeciego elementu";
+    }];
+    innerfield4:s = "kolejny string";
+};
