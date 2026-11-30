@@ -2,7 +2,34 @@
 #include "parser.h"
 #include <stdint.h>
 #include <string.h>
+#include <stdarg.h>
 
+char *formattext(char *text, ...) {
+    va_list args;
+    va_start(args, text);
+
+    va_list copy;
+    va_copy(copy, args);
+
+    int size = vsnprintf(NULL, 0, text, copy);
+    va_end(copy);
+
+    if(size < 0) {
+        va_end(args);
+        return NULL;
+    }
+
+    char *result = malloc(size + 1);
+    if(!result) {
+        va_end(args);
+        return NULL;
+    }
+
+    vsnprintf(result, size + 1, text, args);
+    va_end(args);
+
+    return result;
+}
 static FSO_Field *find_field(FSO_Field *scope, const char *name, size_t length){
     if(!scope || scope->type != FSO_STRUCT || !scope->value) return NULL;
     FSO_Field *fields = scope->value;
@@ -55,9 +82,26 @@ FSO_Field *GetField(FSO_Field *scope, char *name){
 void *GetValue(FSO_Field *fso, char *name){
     return GetField(fso, name)->value;
 }
-FSO_Field *CreateField(FSO_Field *fso, char *name, FSO_FIELD_TYPE type, void *value, ...){
+FSO_Field *CreateField(FSO_Field *fso, char *name, FSO_FIELD_TYPE type, void *value, int count, int dim){
     return NULL;
 }
 int PutValue(FSO_Field *fso, char *name, void *value, FSO_FIELD_TYPE type){
+    return 0;
+}
+
+char *type_to_text(FSO_FIELD_TYPE type, unsigned int dims){
+    
+}
+
+char *convert_to_string(FSO_Field *fso){
+    char *result = formattext("%s:%s = ", fso->name, type_to_text(fso->type, fso->dim));
+    if(!result) return NULL;
+    
+    return result;
+}
+
+int SaveFso(FSO_Field *root, char *name){
+    if(!root || !name) return 1;
+    
     return 0;
 }

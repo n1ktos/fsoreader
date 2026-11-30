@@ -15,7 +15,7 @@ typedef struct FSO_Field {
 }FSO_Field;
 FSO_Field *GetField(FSO_Field *scope, char *name);
 void *GetValue(FSO_Field *fso, char *name);
-FSO_Field *CreateField(FSO_Field *fso, char *name, FSO_FIELD_TYPE type, void *value, ...);
+FSO_Field *CreateField(FSO_Field *fso, char *name, FSO_FIELD_TYPE type, void *value, int count, int dim);
 int PutValue(FSO_Field *fso, char *name, void *value, FSO_FIELD_TYPE type);
 
 FSO_Field *ParseFso(char *fname);
